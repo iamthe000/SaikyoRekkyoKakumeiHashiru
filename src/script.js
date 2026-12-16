@@ -72,14 +72,16 @@
         const BGM_SAVE_KEY = 'revolutionRunBGM';
 
         // ガチャ用レアスキン
+        // rate は重み。はずれなしのため合計 0.17 で正規化して抽選するので、
+        // 実際の排出率は rate / 0.17 (例: 0.005 → 約2.941%、0.1 → 約58.824%)。
         const RARE_SKINS = [
-            { name: 'fuziwara.jpg', rate: 0.005, rarity: "超絶革命" }, // 0.5%
-            { name: 'kora_torotuki.png', rate: 0.005, rarity: "超絶革命" }, // 0.5%
-            { name: 'sonbun.jpg', rate: 0.01, rarity: "超革命的" }, // 1%
-            { name: 'poru.jpg', rate: 0.01, rarity: "超革命的" }, // 1%
-            { name: 'ejof.png', rate: 0.01, rarity: "超革命的" }, 
-            { name: 'matoryo.png', rate: 0.1, rarity: "超革命的" }, // 10%
-            { name: TOROTUKI_IMG_SRC, rate: 0.01, rarity: "革命的" }, // 1% (元の1%)
+            { name: 'fuziwara.jpg', rate: 0.005, rarity: "超絶革命" },
+            { name: 'kora_torotuki.png', rate: 0.005, rarity: "超絶革命" },
+            { name: 'sonbun.jpg', rate: 0.01, rarity: "超革命的" },
+            { name: 'poru.jpg', rate: 0.01, rarity: "超革命的" },
+            { name: 'ejof.png', rate: 0.01, rarity: "超革命的" },
+            { name: 'matoryo.png', rate: 0.1, rarity: "超革命的" },
+            { name: TOROTUKI_IMG_SRC, rate: 0.01, rarity: "革命的" },
          { name: 'nicholas_II.png', rate: 0.01, rarity: "革命的" },
          { name: 'mishima_speak.jpg', rate: 0.01, rarity: "革命的" }
         ];
@@ -193,6 +195,8 @@
         function applySkin(skinName) {
             
             const onTextureError = (err) => {
+                // 読み込み中に別のスキンへ切り替えていたら、古い失敗で表示を上書きしない
+                if (currentSkin !== skinName) return;
                 console.error('スキン画像の読み込み失敗:', skinName, err);
                 if (player) {
                     player.material.map = createPlaceholderTexture('#ffffff');
@@ -227,11 +231,12 @@
                     // 2. 静止画 (PNG/JPG) の場合
                     textureLoader.load(customSkinDataURL, 
                         (tex) => {
+                            // 読み込み中に別のスキンへ切り替えていたら、古い完了で上書きしない
+                            if (currentSkin !== skinName) { tex.dispose(); return; }
                             if (player) {
                                 player.material.map = tex;
                                 player.material.needsUpdate = true;
                             }
-                            currentSkin = skinName; 
                         },
                         undefined, 
                         onTextureError
@@ -247,11 +252,12 @@
                 // --- 通常のスキンの場合 ---
                 textureLoader.load(skinName, 
                     (tex) => {
+                        // 読み込み中に別のスキンへ切り替えていたら、古い完了で上書きしない
+                        if (currentSkin !== skinName) { tex.dispose(); return; }
                         if (player) {
                             player.material.map = tex;
                             player.material.needsUpdate = true;
                         }
-                        currentSkin = skinName; 
                     },
                     undefined, 
                     onTextureError
@@ -477,14 +483,21 @@
             return group;
         }
 
-        // 障害物のジオメトリ/マテリアルを解放する (長く遊んでもGPUメモリが溜まらないように)
+        // 障害物のジオメトリ/マテリアル/テクスチャを解放する (長く遊んでもGPUメモリが溜まらないように)
         function disposeObstacle(obj) {
+            const materials = new Set();
             obj.traverse((child) => {
                 if (child.geometry) child.geometry.dispose();
                 if (child.material) {
-                    const materials = Array.isArray(child.material) ? child.material : [child.material];
-                    materials.forEach((m) => m.dispose());
+                    const childMaterials = Array.isArray(child.material) ? child.material : [child.material];
+                    childMaterials.forEach((m) => materials.add(m));
                 }
+            });
+            // 共有マテリアル (柱の帯・壁の補強など) は1回だけ解放する。
+            // material.dispose() ではテクスチャは解放されないので、壁の map も明示的に dispose する。
+            materials.forEach((m) => {
+                if (m.map) m.map.dispose();
+                m.dispose();
             });
             scene.remove(obj);
         }
@@ -1011,8 +1024,11 @@
 
         function changeSkin(skinName) {
             if (ownedSkins.has(skinName)) {
+                // テクスチャ読込は非同期なので、選択した時点で currentSkin を確定してから保存する。
+                // (読込完了後に保存すると、完了前にリロードした場合に選択が戻ってしまう)
+                currentSkin = skinName;
                 applySkin(skinName);
-                saveData(); 
+                saveData();
                 console.log(`スキンを ${skinName} に変更しました。`);
                 updateSkinSelectorUI();
             }
@@ -1436,7 +1452,8 @@
             const defaultSkin = 'player.png';
             const rareSkinNames = RARE_SKINS.map(s => s.name);
             const revivalSkinNames = REVIVAL_SKINS.map(s => s.name);
-            const normalSkinNames = SKIN_LIST.filter(s => s !== defaultSkin && !rareSkinNames.includes(s) && !revivalSkinNames.includes(s) && s !== CUSTOM_SKIN_ID);
+            const schlieffenSkinNames = SCHLIEFFEN_SKINS.map(s => s.name);
+            const normalSkinNames = SKIN_LIST.filter(s => s !== defaultSkin && !rareSkinNames.includes(s) && !revivalSkinNames.includes(s) && !schlieffenSkinNames.includes(s) && s !== CUSTOM_SKIN_ID);
 
             let html = '';
             
@@ -1450,14 +1467,37 @@
             html += createSkinListEntry(defaultSkin, null);
             
             // Rare Skins
+            // レアガチャは「はずれなし」で rate の合計 (0.17) に対して正規化して抽選する
+            // (runRareGacha の rare.rate / totalRate) ため、表示も同じ計算にする。
+            // 例: rate 0.1 の matoryo.png は 10% ではなく 0.1 / 0.17 ≒ 58.824%。
+            const rareTotalRate = RARE_SKINS.reduce((sum, rare) => sum + rare.rate, 0);
             html += `<h3 style="color: #ffaa00;">革命的同志 (レア)</h3>`;
             RARE_SKINS.forEach(rareInfo => {
-                html += createSkinListEntry(rareInfo.name, rareInfo);
+                html += createSkinListEntry(rareInfo.name, {
+                    rarity: rareInfo.rarity,
+                    gachaName: 'レアガチャ',
+                    percent: rareInfo.rate / rareTotalRate * 100
+                });
             });
 
+            // 復活記念ガチャは全6種から一様に選ぶ (runRevivalGacha) ので各 1/6。
             html += `<h3 style="color: #ff0;">復活記念同志</h3>`;
             REVIVAL_SKINS.forEach(revivalInfo => {
-                html += createSkinListEntry(revivalInfo.name, revivalInfo);
+                html += createSkinListEntry(revivalInfo.name, {
+                    rarity: revivalInfo.rarity,
+                    gachaName: '復活記念ガチャ',
+                    percent: 100 / REVIVAL_SKINS.length
+                });
+            });
+
+            // Schlieffen-Planガチャも全6種から一様に選ぶ (runSchlieffenGacha) ので各 1/6。
+            html += `<h3 style="color: #d2691e;">Schlieffen-Plan同志</h3>`;
+            SCHLIEFFEN_SKINS.forEach(schlieffenInfo => {
+                html += createSkinListEntry(schlieffenInfo.name, {
+                    rarity: schlieffenInfo.rarity,
+                    gachaName: 'Schlieffen-Planガチャ',
+                    percent: 100 / SCHLIEFFEN_SKINS.length
+                });
             });
 
             // Normal Skins
@@ -1480,10 +1520,9 @@
             let probabilityText = "";
 
             if (rareInfo) {
-                let percent = (rareInfo.rate * 100).toFixed(3).replace(/\.?0+$/, ""); // 小数点以下を整形
-                
-                // ★修正★: 常に「レアガチャ」と表示するように条件分岐を削除
-                probabilityText = ` (${rareInfo.rarity}, ${REVIVAL_SKINS.some(s => s.name === skinName) ? '復活記念ガチャ' : 'レアガチャ'} ${percent}%)`;
+                // percent は populateSkinList 側で実際の抽選確率に合わせて計算済み
+                let percent = rareInfo.percent.toFixed(3).replace(/\.?0+$/, ""); // 小数点以下を整形
+                probabilityText = ` (${rareInfo.rarity}, ${rareInfo.gachaName} ${percent}%)`;
             
             } else if (skinName === CUSTOM_SKIN_ID) {
                 probabilityText = isCustomSkinAnimated ? " (カスタム, GIF)" : " (カスタム)";

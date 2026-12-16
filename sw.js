@@ -1,6 +1,6 @@
 // Bump the version suffix whenever the cached files change,
 // so old caches are dropped on activate.
-var CACHE_NAME = 'saikyo-rekkyo-v2';
+var CACHE_NAME = 'saikyo-rekkyo-v3';
 // Relative to this service worker's scope, so it works both at
 // https://iamthe000.github.io/SaikyoRekkyoKakumeiHashiru/ and anywhere else.
 // Only the app shell is precached; images and BGM (tens of MB)
