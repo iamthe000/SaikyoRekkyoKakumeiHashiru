@@ -477,12 +477,25 @@
             return group;
         }
 
+        // 障害物のジオメトリ/マテリアルを解放する (長く遊んでもGPUメモリが溜まらないように)
+        function disposeObstacle(obj) {
+            obj.traverse((child) => {
+                if (child.geometry) child.geometry.dispose();
+                if (child.material) {
+                    const materials = Array.isArray(child.material) ? child.material : [child.material];
+                    materials.forEach((m) => m.dispose());
+                }
+            });
+            scene.remove(obj);
+        }
+
         // ==========================================
         // ゲームループ
         // ==========================================
         function animate() {
             requestAnimationFrame(animate);
-            delta = clock.getDelta();
+            // タブ切り替え等でdeltaが跳ねてもすり抜け・速度飛びが起きないよう上限を付ける
+            delta = Math.min(clock.getDelta(), 0.05);
 
             if (isPlaying && !isPaused) {
                 updateGame(delta);
@@ -500,11 +513,11 @@
 
         function updateGame(dt) {
             speed += dt * 0.2;
-            score += Math.floor(speed * dt);
+            score += speed * dt; // 端数を切り捨てずに蓄積する (表示時にfloor)
             distance += speed * dt; // 走行距離を加算
             
             // UI更新
-            document.getElementById('score-val').innerText = score;
+            document.getElementById('score-val').innerText = Math.floor(score);
             document.getElementById('distance-val').innerText = Math.floor(distance);
 
             player.position.x += (targetX - player.position.x) * 10 * dt;
@@ -549,7 +562,8 @@
 
             player.lookAt(camera.position);
 
-            if (Math.random() < 0.025) {
+            // 出現判定をフレームレート非依存にする (60fpsで毎フレーム2.5%と等価)
+            if (Math.random() < 1 - Math.pow(1 - 0.025, dt * 60)) {
                 spawnObstacle();
             }
 
@@ -569,7 +583,7 @@
                 }
 
                 if (obj.position.z > 5) {
-                    scene.remove(obj);
+                    disposeObstacle(obj);
                     obstacles.splice(i, 1);
                 }
             }
@@ -640,7 +654,7 @@
                 updateMutekiCountUI();
                 updateAwakeningUI(); 
                 saveData(); 
-                scene.remove(obj);
+                disposeObstacle(obj);
                 obstacles.splice(index, 1);
             } else if (type === 'wall') {
                 if (player.position.y < 1.2) {
@@ -783,7 +797,7 @@
 
             document.getElementById('start-screen').classList.remove('hidden');
             
-            obstacles.forEach(o => scene.remove(o));
+            obstacles.forEach(o => disposeObstacle(o));
             obstacles = [];
             resetGameVals();
             updateSkinSelectorUI();
@@ -804,8 +818,8 @@
             isPlaying = false;
             document.getElementById('pause-button').classList.add('hidden'); 
             
-            if (score > highScore) {
-                highScore = score;
+            if (Math.floor(score) > highScore) {
+                highScore = Math.floor(score);
             }
             const finalDist = Math.floor(distance);
             if (finalDist > highDistance) {
@@ -816,7 +830,7 @@
             updateAwakeningUI(); 
             
             document.getElementById('game-over-screen').classList.remove('hidden');
-            document.getElementById('final-score').innerText = score;
+            document.getElementById('final-score').innerText = Math.floor(score);
             document.getElementById('final-distance').innerText = finalDist;
             updateSkinSelectorUI();
         }
@@ -824,7 +838,7 @@
         function resetGame(isAwakening = false) { 
             document.getElementById('game-over-screen').classList.add('hidden');
             resetGameVals(isAwakening); 
-            obstacles.forEach(o => scene.remove(o));
+            obstacles.forEach(o => disposeObstacle(o));
             obstacles = [];
             isPlaying = true;
             playBGM(); 
@@ -852,7 +866,7 @@
             jumpVelocity = 0;
             crouchTimer = 0;
             
-            document.getElementById('score-val').innerText = score;
+            document.getElementById('score-val').innerText = Math.floor(score);
             document.getElementById('distance-val').innerText = Math.floor(distance);
             updateMutekiCountUI();
         }
