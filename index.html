@@ -8,7 +8,7 @@
         navigator.serviceWorker.register('sw.js');
     }
     </script>
-    <link rel="icon" type="image/x-icon" href="icon.ico">
+    <link rel="icon" type="image/png" sizes="192x192" href="icon192x192.png">
 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -191,7 +191,8 @@
     </div>
 
 
-    <audio id="bgm-player" src="bgm.mp3" loop preload="auto"></audio>
+    <!-- BGMは初期OFFのため先読みしない (ONにした時点で play() が読み込む) -->
+    <audio id="bgm-player" src="bgm.mp3" loop preload="none"></audio>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 
     <script src="src/script.js"></script>
